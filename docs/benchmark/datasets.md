@@ -28,7 +28,8 @@ See [this page](../guide/prepare.md) to download and pre-process data. You will:
 
 ## Statistics
 
-The following chart shows the distribution of audio file duration by language and split:
+The following chart shows the distribution of audio file duration by language and split.
+The `train-100h` split is part of the [supplementary data](supplementary.md).
 
 <iframe
   title="Distribution of audio files duration by language and split"

@@ -226,18 +226,30 @@ def write_manifest(dataset: Path, split: str, fileids: list[str]) -> Path:
     return path
 
 
-def test_patch_manifest_with_paths_finds_the_audio_of_the_split(tmp_path: Path) -> None:
+def test_patch_manifest_with_paths_finds_the_audio_of_the_language(tmp_path: Path) -> None:
     dataset = tmp_path / "data"
     src = write_manifest(dataset, "train-10h", ["a", "b"])
     with pytest.raises(ValueError, match="Audio directory does not exist"):
         patch_manifest_with_paths(src, tmp_path / "patched.csv")
-    audio = dataset / "audio" / "deu" / "train-10h"  # the split has a hyphen
+    audio = dataset / "audio" / "deu" / "all"
     audio.mkdir(parents=True)
     patch_manifest_with_paths(src, tmp_path / "patched.csv")
     patched = pl.read_csv(tmp_path / "patched.csv")
     assert patched["path"].to_list() == [str(audio.resolve() / "a.wav"), str(audio.resolve() / "b.wav")]
     patch_manifest_with_paths(tmp_path / "patched.csv", tmp_path / "again.csv")  # existing paths are kept
     assert pl.read_csv(tmp_path / "again.csv").equals(patched)
+
+
+def test_patch_manifest_with_paths_supports_supplementary_manifests(tmp_path: Path) -> None:
+    dataset = tmp_path / "data"
+    (dataset / "audio" / "swa" / "all").mkdir(parents=True)
+    src = dataset / "supplementary" / "train-100h" / "manifest-swa-train-100h.csv"
+    src.parent.mkdir(parents=True)
+    pl.DataFrame({"fileid": ["a"], "num_samples": [SAMPLE_RATE]}).write_csv(src)
+    patch_manifest_with_paths(src, tmp_path / "patched.csv")
+    assert pl.read_csv(tmp_path / "patched.csv")["path"].to_list() == [
+        str((dataset / "audio" / "swa" / "all").resolve() / "a.wav")
+    ]
 
 
 @pytest.mark.parametrize(("sample_rate", "channels"), [(8_000, 1), (SAMPLE_RATE, 2)])
@@ -269,10 +281,10 @@ def test_spidr_validation_uses_the_same_crops_and_masks_for_every_checkpoint(
 ) -> None:
     dataset = tmp_path / "data"
     manifest = write_manifest(dataset, "dev", ["a", "b", "c"])
-    (dataset / "audio" / "deu" / "dev").mkdir(parents=True)
+    (dataset / "audio" / "deu" / "all").mkdir(parents=True)
     rng = np.random.default_rng(0)
     for fileid, num_samples in [("a", 32_000), ("b", 40_000), ("c", 48_000)]:  # different lengths: random crops
-        sf.write(dataset / "audio" / "deu" / "dev" / f"{fileid}.wav", rng.uniform(-0.5, 0.5, num_samples), SAMPLE_RATE)
+        sf.write(dataset / "audio" / "deu" / "all" / f"{fileid}.wav", rng.uniform(-0.5, 0.5, num_samples), SAMPLE_RATE)
     for name in ("set_seed", "setup_pytorch", "setup_environment", "build_model"):
         monkeypatch.setattr(spidr, name, MagicMock())
     monkeypatch.setattr(spidr.torch.cuda, "get_device_capability", lambda: (8, 0))

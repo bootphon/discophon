@@ -192,9 +192,10 @@ def tristage_scheduler(
 def patch_manifest_with_paths(src: str | Path, dest: str | Path) -> None:
     manifest = read_manifest(src)
     if "path" not in manifest.columns:
-        discophon = Path(src).parent.parent.resolve()
-        _, lang, *split = Path(src).stem.split("-")
-        audios = discophon / "audio" / lang / "-".join(split)
+        directory = Path(src).resolve().parent
+        discophon = directory.parent.parent if directory.parent.name == "supplementary" else directory.parent
+        lang = Path(src).stem.split("-")[1]
+        audios = discophon / "audio" / lang / "all"
         if not audios.is_dir():
             raise ValueError(f"Audio directory does not exist: {audios}")
         manifest = manifest.with_columns(path=pl.concat_str(pl.lit(str(audios) + "/"), "fileid", pl.lit(".wav")))

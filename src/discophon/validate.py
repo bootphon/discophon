@@ -71,7 +71,8 @@ def validate_dataset_structure(path: str | Path) -> None:
     root = Path(path).resolve()
     visible = "[!.]*"  # Ignore hidden files such as .DS_Store
     languages = all_languages()
-    found, expected = {p.name for p in root.glob(visible)}, {"alignment", "audio", "item", "manifest"}
+    optional = {"supplementary"}  # Not part of the benchmark, and not validated
+    found, expected = {p.name for p in root.glob(visible)} - optional, {"alignment", "audio", "item", "manifest"}
     if found != expected:
         raise DatasetError(root, found, expected)
     found = {p.name for p in (root / "alignment").glob(visible)}

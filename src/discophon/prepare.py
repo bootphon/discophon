@@ -6,8 +6,10 @@ import hashlib
 import io
 import os
 import re
+import shutil
 import sys
 import tarfile
+import warnings
 from collections.abc import Iterator
 from pathlib import Path, PurePosixPath
 from typing import IO
@@ -22,11 +24,18 @@ from tqdm import tqdm
 from discophon.data import SAMPLE_RATE, manifest_filename
 from discophon.languages import ISO6393_TO_CV, Language, commonvoice_languages, get_language
 
-__all__ = ["MissingClipsError", "check_commonvoice", "download_benchmark", "prepare_commonvoice"]
+__all__ = [
+    "MissingClipsError",
+    "check_commonvoice",
+    "download_benchmark",
+    "download_supplementary",
+    "prepare_commonvoice",
+]
 
 BENCHMARK_URL = "https://cognitive-ml.fr/downloads/phoneme-discovery/discophon_data.tar.gz"
 BENCHMARK_SHA256 = "9115ed8096e951e82d07809224320c191a00470e10a5cf3f8d3366203b96fb5b"
 BENCHMARK_SIZE = 5374751768
+SUPPLEMENTARY_URL = "https://cognitive-ml.fr/downloads/phoneme-discovery/discophon_supplementary.tar.gz"
 MDC_API_URL = "https://mozilladatacollective.com/api"
 COMMONVOICE_RELEASE = re.compile(r"^Common Voice Scripted Speech (\d+)\.(\d+) - ")
 
@@ -43,6 +52,19 @@ class MissingClipsError(ValueError):
             + "\n".join(f"  {clip}" for clip in self.missing)
             + f"\n{'!' * 80}"
         )
+
+
+def extract_archive(archive: Path, root: str, destination: Path) -> None:
+    """Extract the `.tar.gz` `archive`, whose files are all under `root/`, into `destination` (without `root/`)."""
+    with tarfile.open(archive, "r:gz") as tar:
+        for member in tqdm(tar, desc="Extracting", unit=" files"):
+            found, _, parts = member.name.partition("/")
+            if found != root:
+                raise ValueError(f"Unexpected tarfile: root is {found} but should be '{root}'")
+            if not parts:  # The root directory itself
+                continue
+            member.name = parts
+            tar.extract(member, path=destination, filter="data")
 
 
 def download_benchmark(path_dataset: str | Path) -> None:
@@ -80,15 +102,45 @@ def download_benchmark(path_dataset: str | Path) -> None:
     if checksum != BENCHMARK_SHA256:
         archive.unlink()
         raise ValueError(f"Checksum mismatch for {archive}: expected {BENCHMARK_SHA256}, got {checksum}.")
-    with tarfile.open(archive, "r:gz") as tar:
-        for member in tqdm(tar, desc="Extracting", unit=" files"):
-            root, _, parts = member.name.partition("/")
-            if root != "discophon_data":
-                raise ValueError(f"Unexpected tarfile: root is {root} but should be 'discophon_data'")
-            if not parts:  # The root directory itself
-                continue
-            member.name = parts
-            tar.extract(member, path=path_dataset, filter="data")
+    extract_archive(archive, "discophon_data", path_dataset)
+    archive.unlink()
+
+
+def download_supplementary(path_dataset: str | Path) -> None:
+    """Download and extract the supplementary data of DiscoPhon to `path_dataset/supplementary`.
+
+    The supplementary data (larger training sets, word alignments, ...) is optional and is not part of the benchmark.
+    Unlike the benchmark assets, it is not pinned: it may be updated, and downloading again replaces the previous one.
+    The archive is checked against the SHA256 published next to it.
+
+    Arguments:
+        path_dataset: Path to the DiscoPhon dataset.
+
+    """
+    path_dataset = Path(path_dataset)
+    path_dataset.mkdir(exist_ok=True, parents=True)
+    archive = path_dataset / "discophon_supplementary.tar.gz"
+    response = requests.get(f"{SUPPLEMENTARY_URL}.sha256", timeout=60)
+    response.raise_for_status()
+    expected = response.text.split()[0]
+    with requests.get(SUPPLEMENTARY_URL, stream=True, timeout=60) as response:
+        response.raise_for_status()
+        total = int(response.headers.get("Content-Length", 0)) or None
+        with (
+            archive.open("wb") as f,
+            tqdm(total=total, unit_scale=True, unit_divisor=1024, unit="B", desc="Downloading") as progress,
+        ):
+            for chunk in response.iter_content(2**20):
+                f.write(chunk)
+                progress.update(len(chunk))
+    with archive.open("rb") as f:
+        checksum = hashlib.file_digest(f, "sha256").hexdigest()
+    if checksum != expected:
+        archive.unlink()
+        raise ValueError(f"Checksum mismatch for {archive}: expected {expected}, got {checksum}.")
+    destination = path_dataset / "supplementary"
+    shutil.rmtree(destination, ignore_errors=True)  # Replace the previous version
+    extract_archive(archive, "supplementary", destination)
     archive.unlink()
 
 
@@ -100,10 +152,29 @@ def needed_clips(path_dataset: Path, language: Language) -> set[str]:
     return set(pl.concat([pl.read_csv(path) for path in manifests])["fileid"].to_list())
 
 
+def supplementary_clips(path_dataset: Path, language: Language) -> set[str]:
+    """Return the identifiers of the files of `language` listed in the supplementary manifests, if downloaded."""
+    manifests = list((path_dataset / "supplementary").glob(f"*/{manifest_filename(language, '*')}"))
+    return set(pl.concat([pl.read_csv(path) for path in manifests])["fileid"].to_list()) if manifests else set()
+
+
+def warn_missing_supplementary(missing: set[str], language: Language, release: str) -> None:
+    """Warn that some clips of the supplementary manifests are not in the Common Voice release."""
+    if missing:
+        warnings.warn(
+            f"{len(missing)} clips of the supplementary manifests of {language.name} are missing from {release}.",
+            stacklevel=2,
+        )
+
+
 def remaining_clips(path_dataset: Path, language: Language) -> set[str]:
-    """Return the identifiers of the files of `language` listed in the manifests, but not converted to WAV yet."""
+    """Return the identifiers of the files of `language` listed in the manifests, but not converted to WAV yet.
+
+    The supplementary manifests are included, if the supplementary data was downloaded.
+    """
     dest = path_dataset / "audio" / language.iso_639_3 / "all"
-    return {fileid for fileid in needed_clips(path_dataset, language) if not (dest / f"{fileid}.wav").is_file()}
+    wanted = needed_clips(path_dataset, language) | supplementary_clips(path_dataset, language)
+    return {fileid for fileid in wanted if not (dest / f"{fileid}.wav").is_file()}
 
 
 def latest_release(language: Language) -> DatasetDetails:
@@ -175,6 +246,8 @@ def prepare_commonvoice(path_dataset: str | Path, language: str) -> None:
     The clips are resampled to 16 kHz directly from the archive, and written to `path_dataset/audio/${code}/all`.
     Requires the `MDC_API_KEY` environment variable, and to have accepted the release terms on Mozilla Data Collective.
 
+    The clips of the supplementary manifests are also converted, if the supplementary data was downloaded.
+
     This function can be resumed if interrupted: the download restarts where it stopped, and existing WAV files
     are skipped. The archive is kept in `path_dataset/raw` until all clips are processed.
 
@@ -184,12 +257,13 @@ def prepare_commonvoice(path_dataset: str | Path, language: str) -> None:
 
     Raises:
         MissingClipsError: If some clips listed in the manifests are not in the release. The other clips are converted.
+            Clips of the supplementary manifests missing from the release only raise a warning.
 
     """
     path_dataset, resolved = Path(path_dataset), get_language(language)
     dest = path_dataset / "audio" / resolved.iso_639_3 / "all"
     needed = needed_clips(path_dataset, resolved)
-    todo = {fileid for fileid in needed if not (dest / f"{fileid}.wav").is_file()}
+    todo = remaining_clips(path_dataset, resolved)
     if not todo:
         return
     release = latest_release(resolved)
@@ -209,8 +283,9 @@ def prepare_commonvoice(path_dataset: str | Path, language: str) -> None:
     archive.unlink()
     with contextlib.suppress(OSError):  # Other languages may still be downloading there
         archive.parent.rmdir()
-    if todo:
-        raise MissingClipsError(todo, len(needed), release.name or release.id)
+    warn_missing_supplementary(todo - needed, resolved, release.name or release.id)
+    if todo & needed:
+        raise MissingClipsError(todo & needed, len(needed), release.name or release.id)
 
 
 def check_commonvoice(path_dataset: str | Path, language: str) -> DatasetDetails:
@@ -228,18 +303,21 @@ def check_commonvoice(path_dataset: str | Path, language: str) -> DatasetDetails
 
     Raises:
         MissingClipsError: If some clips listed in the manifests are not in the release.
+            Clips of the supplementary manifests missing from the release only raise a warning.
 
     """
     resolved = get_language(language)
     needed = needed_clips(Path(path_dataset), resolved)
+    wanted = needed | supplementary_clips(Path(path_dataset), resolved)
     release = latest_release(resolved)
     found = set()
     with requests.get(download_session(release)["downloadUrl"], stream=True, timeout=60) as response:
         response.raise_for_status()
-        for fileid, _ in stream_clips(response.raw, needed):
+        for fileid, _ in stream_clips(response.raw, wanted):
             found.add(fileid)
-            if found == needed:
+            if found == wanted:
                 break
+    warn_missing_supplementary(wanted - needed - found, resolved, release.name or release.id)
     if missing := needed - found:
         raise MissingClipsError(missing, len(needed), release.name or release.id)
     return release
@@ -258,6 +336,13 @@ def cli(argv: list[str] | None = None) -> None:
         help="download the benchmark assets",
     )
     parser_download.add_argument("data", type=Path, help="path to data directory")
+    parser_supplementary = subparsers.add_parser(
+        "supplementary",
+        description="Download the optional supplementary data (larger training sets, word alignments, ...), "
+        "not part of the benchmark. Replaces the previously downloaded version.",
+        help="download the supplementary data",
+    )
+    parser_supplementary.add_argument("data", type=Path, help="path to data directory")
     parser_cv = subparsers.add_parser(
         "commonvoice",
         description="Download the latest Common Voice releases and convert the clips needed by DiscoPhon to WAV. "
@@ -282,6 +367,8 @@ def cli(argv: list[str] | None = None) -> None:
     match args.command:
         case "download":
             download_benchmark(args.data)
+        case "supplementary":
+            download_supplementary(args.data)
         case "commonvoice":
             languages = args.languages or codes
             pending = [code for code in languages if args.check_only or remaining_clips(args.data, get_language(code))]

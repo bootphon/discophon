@@ -26,6 +26,19 @@ If you prefer, you can manually download the data from: https://cognitive-ml.fr/
 
 [^1]: Audio data for the other languages is from Common Voice and cannot be redistributed. See the following section.
 
+## Download supplementary data (optional)
+
+The [supplementary data](../benchmark/supplementary.md) is not part of the benchmark. It includes 100h training sets
+and word alignments for all the languages. Run this before preparing Common Voice, so that the clips it needs are
+converted too:
+
+```bash
+python -m discophon.prepare supplementary $DATA
+```
+
+If you already prepared Common Voice, run `python -m discophon.prepare commonvoice $DATA` again afterwards: it
+converts only the new clips.
+
 ## Download and process Common Voice data
 
 The audio for the other languages comes from [Common Voice Scripted Speech](https://datacollective.mozillafoundation.org/organization/cmfh0j9o10006ns07jq45h7xk), distributed by Mozilla Data Collective:
@@ -63,6 +76,7 @@ python -m discophon.prepare commonvoice $DATA swa tam
 If a clip listed in the manifests is missing from the latest release, the command converts all the other clips,
 and then fails with the list of missing clips. In that case, the dataset cannot be rebuilt from the current
 Common Voice release: please [open an issue](https://github.com/bootphon/discophon/issues).
+Clips of the supplementary manifests that are missing only cause a warning.
 
 ## Check the Common Voice releases
 

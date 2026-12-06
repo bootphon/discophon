@@ -452,3 +452,55 @@ def test_download_benchmark_keeps_archive_when_extraction_fails(
     prepare.download_benchmark(tmp_path / "data")  # the complete archive is extracted without downloading it again
     assert len(RangeHandler.requested_ranges) == 1
     assert (tmp_path / "data" / "manifest" / "speakers.jsonl").read_text() == "{}"
+
+
+@pytest.fixture
+def served_supplementary(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    """Serve a tiny `discophon_supplementary.tar.gz` and its SHA256 over HTTP, and point to them.
+
+    Yields:
+        The served archive.
+
+    """
+    archive = tmp_path / "served_supplementary" / "discophon_supplementary.tar.gz"
+    archive.parent.mkdir()
+    with tarfile.open(archive, "w:gz") as tar:
+        content = b"fileid\nd\n"
+        info = tarfile.TarInfo(f"supplementary/train-100h/{manifest_filename(SWAHILI, 'train-100h')}")
+        info.size = len(content)
+        tar.addfile(info, io.BytesIO(content))
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    archive.with_name(f"{archive.name}.sha256").write_text(f"{digest}  {archive.name}\n")
+    server = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(RangeHandler, directory=archive.parent))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setattr(prepare, "SUPPLEMENTARY_URL", f"http://127.0.0.1:{server.server_port}/{archive.name}")
+    yield archive
+    server.shutdown()
+    server.server_close()
+
+
+def test_download_supplementary_replaces_previous_version(dataset: Path, served_supplementary: Path) -> None:
+    (dataset / "supplementary" / "old").mkdir(parents=True)
+    prepare.cli(["supplementary", str(dataset)])
+    assert not (dataset / "supplementary" / "old").exists()
+    assert prepare.supplementary_clips(dataset, SWAHILI) == {"d"}
+    assert not (dataset / "discophon_supplementary.tar.gz").exists()
+    assert served_supplementary.is_file()
+    validate_dataset_structure(dataset)
+
+
+def test_download_supplementary_rejects_corrupted_archive(dataset: Path, served_supplementary: Path) -> None:
+    served_supplementary.with_name(f"{served_supplementary.name}.sha256").write_text("0" * 64)
+    with pytest.raises(ValueError, match="Checksum mismatch"):
+        prepare.download_supplementary(dataset)
+    assert not (dataset / "supplementary").exists()
+
+
+@pytest.mark.usefixtures("mdc")
+def test_prepare_commonvoice_converts_supplementary_clips_and_warns_on_missing(dataset: Path) -> None:
+    supplementary = dataset / "supplementary" / "train-100h"
+    supplementary.mkdir(parents=True)
+    pl.DataFrame({"fileid": ["c", "gone"]}).write_csv(supplementary / manifest_filename(SWAHILI, "train-100h"))
+    with pytest.warns(UserWarning, match="1 clips of the supplementary manifests of Swahili are missing"):
+        prepare.prepare_commonvoice(dataset, "swa")
+    assert {p.stem for p in (dataset / "audio" / "swa" / "all").glob("*.wav")} == {"a", "b", "c"}

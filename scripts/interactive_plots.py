@@ -22,7 +22,7 @@ METRICS = {
     "triphone_abx_continuous": "ABX c.",
     "triphone_abx_discrete": "ABX d.",
 }
-MANIFEST_SPLITS = ["train-10min", "train-1h", "train-10h", "dev", "test"]
+MANIFEST_SPLITS = ["train-10min", "train-1h", "train-10h", "train-100h", "dev", "test"]
 DURATION_MINUTES = {"0": 1, "10min": 10, "1h": 60, "10h": 600}
 
 LANG_NAME_EXPR = (
@@ -87,13 +87,20 @@ def _path_meta_cols(path: Path) -> dict[str, pl.Expr]:
     return {"language": pl.lit(parts[1]), "split": pl.lit("-".join(parts[2:]))}
 
 
-def _read_manifests(root: Path) -> pl.DataFrame:
+def _read_manifests(roots: Iterable[Path]) -> pl.DataFrame:
     return pl.concat(
         [
             pl.read_csv(path, schema_overrides={"speaker": pl.String}).with_columns(**_path_meta_cols(path))
-            for path in root.glob("*.csv")
+            for root in roots
+            for path in root.glob("manifest-*.csv")
         ]
     ).with_columns(duration=(pl.col("num_samples") / 16_000).round(3))
+
+
+def _read_speakers(roots: Iterable[Path]) -> pl.DataFrame:
+    """Gender of each speaker, from the `speakers.jsonl` of each manifest directory."""
+    speakers = [pl.read_ndjson(root / "speakers.jsonl") for root in roots if (root / "speakers.jsonl").is_file()]
+    return pl.concat(speakers).select("language", "speaker", "gender").unique(["language", "speaker"])
 
 
 _LAYER_X = ("layer", alt.X("layer:Q", title="Layer", axis=alt.Axis(grid=False, format="d")))
@@ -240,7 +247,7 @@ def plot_best_layer(scores: pl.DataFrame) -> alt.LayerChart:
     )
 
 
-def plot_datasets_stats(root_manifests: Path) -> alt.Chart:
+def plot_datasets_stats(root_manifests: list[Path]) -> alt.Chart:
     bin_min, bin_max = 0, 35
     df = _read_manifests(root_manifests).select("language", "split", "duration")
     totals = df.group_by("language", "split", maintain_order=True).agg(total=pl.len())
@@ -279,7 +286,9 @@ def plot_datasets_stats(root_manifests: Path) -> alt.Chart:
             alt.Tooltip("pct:Q", format=".2%", title="Percentage"),
         ],
     )
-    title_expr = f"({LANG_NAME_EXPR}) + ' — ' + split_sel.split + ' split'"
+    title_expr = (
+        f"({LANG_NAME_EXPR}) + ' — ' + split_sel.split + ' split' + (length(data('data_0')) ? '' : ' — not available')"
+    )
     return (
         (bars + overlay)
         .add_params(split_select, language_select)
@@ -287,10 +296,10 @@ def plot_datasets_stats(root_manifests: Path) -> alt.Chart:
     )
 
 
-def plot_speakers_stats(root_manifests: Path, *, top_speakers: int = 30) -> alt.Chart:
+def plot_speakers_stats(root_manifests: list[Path], *, top_speakers: int = 30) -> alt.Chart:
     per_speaker = (
         _read_manifests(root_manifests)
-        .join(pl.read_ndjson(root_manifests / "speakers.jsonl").drop("split"), on=["speaker", "language"])
+        .join(_read_speakers(root_manifests), on=["speaker", "language"])
         .group_by(["language", "split", "speaker", "gender"], maintain_order=True)
         .agg(duration=pl.sum("duration"))
         .with_columns(speaker=pl.col("speaker").str.head(6))
@@ -319,10 +328,11 @@ def plot_speakers_stats(root_manifests: Path, *, top_speakers: int = 30) -> alt.
     language_select = _language_select()
     split_select = _split_select(MANIFEST_SPLITS, "test")
     title_expr = (
-        f"({LANG_NAME_EXPR}) + ' — ' + split_sel.split + ' split — ' + data('data_0')[0].total + ' speakers (' "
+        f"({LANG_NAME_EXPR}) + ' — ' + split_sel.split + ' split — ' + (length(data('data_0')) ? "
+        "data('data_0')[0].total + ' speakers (' "
         "+ data('data_0')[0].count_M + ' M, '"
         "+ data('data_0')[0].count_F + ' F, '"
-        "+ data('data_0')[0].count_unk + ' <unk>)'"
+        "+ data('data_0')[0].count_unk + ' <unk>)' : 'not available')"
     )
     return (
         alt.Chart(df)
@@ -331,7 +341,8 @@ def plot_speakers_stats(root_manifests: Path, *, top_speakers: int = 30) -> alt.
         .mark_bar()
         .encode(
             x=alt.X("speaker:N", title="Speaker ID").sort("-y"),
-            y=alt.Y("duration:Q", title="Total Duration (s)"),
+            # Fixed room for the labels (up to 6 digits), as the layout is not updated when the selection changes
+            y=alt.Y("duration:Q", title="Total Duration (s)", axis=alt.Axis(minExtent=50)),
             color=alt.Color(
                 "gender:N",
                 title="Gender",
@@ -455,6 +466,10 @@ if __name__ == "__main__":
 
     write(plot_across_layers(scores), "baseline_across_layers.html")
     write(plot_best_layer(scores), "baseline_best_layer.html")
-    write(plot_datasets_stats(args.dataset / "manifest"), "dataset_stats.html")
-    write(plot_speakers_stats(args.dataset / "manifest"), "speaker_stats.html")
+    manifests = [args.dataset / "manifest"]
+    train_100h = args.dataset / "supplementary" / "train-100h"
+    if train_100h.is_dir():
+        manifests.append(train_100h)
+    write(plot_datasets_stats(manifests), "dataset_stats.html")
+    write(plot_speakers_stats(manifests), "speaker_stats.html")
     write(plot_phone_distribution(args.dataset / "alignment"), "phone_distribution.html")

@@ -22,6 +22,8 @@ uv run --group figures python interactive_plots.py /path/to/discophon_data /path
 uv run python print_tables.py /path/to/discophon-artifacts
 ```
 
+The dataset statistics include the `train-100h` split if `/path/to/discophon_data/supplementary/train-100h` exists.
+
 ## Pretraining datasets
 
 The following explains how to reconstruct the pretraining datasets from the original sources.

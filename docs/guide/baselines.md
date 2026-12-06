@@ -207,8 +207,10 @@ in [coml/discophon-finetuned-baselines](https://huggingface.co/coml/discophon-fi
 obtained with the following recipe.
 
 1. **Finetuning.** The manifest is one of the training manifests of the dataset, such as
-   `/path/to/discophon_data/manifest/manifest-deu-train-1h.csv`. Both models are finetuned with the same optimizer
-   and schedule, and the checkpoints `step_*.pt` are saved in `{workdir}/{project}/{name}/`.
+   `/path/to/discophon_data/manifest/manifest-deu-train-1h.csv`, or a 100h manifest of the
+   [supplementary data](../benchmark/supplementary.md), such as
+   `/path/to/discophon_data/supplementary/train-100h/manifest-swa-train-100h.csv`. Both models are finetuned with
+   the same optimizer and schedule, and the checkpoints `step_*.pt` are saved in `{workdir}/{project}/{name}/`.
    SpidR keeps its pretraining objective. HuBERT needs new targets: before finetuning, a K-means with
    `--n-clusters` clusters is fitted on the features of the pretrained model at `--layer`, on the finetuning data,
    and saved next to the checkpoints as `km{n_clusters}-targets-l{layer}.joblib`. The baselines use 256 clusters,

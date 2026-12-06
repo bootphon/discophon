@@ -1,6 +1,6 @@
 """Check that batched feature extraction matches individual forward passes."""
 
-import datetime
+import datetime as dt
 
 import pytest
 from hypothesis import given, settings
@@ -50,7 +50,7 @@ def assert_batched_matches_individual(model: nn.Module, lengths: list[int], devi
 
 @pytest.mark.slow
 @pytest.mark.parametrize("device", DEVICES)
-@settings(deadline=datetime.timedelta(seconds=30))
+@settings(deadline=dt.timedelta(seconds=30))
 @given(lengths=st.lists(st.integers(min_value=8_000, max_value=32_000), min_size=2, max_size=4))
 def test_spidr_batched_matches_individual(spidr_model: SpidR, device: str, lengths: list[int]) -> None:
     assert_batched_matches_individual(spidr_model, lengths, device)
@@ -62,7 +62,7 @@ def test_spidr_batched_matches_individual(spidr_model: SpidR, device: str, lengt
     "axis; zero padding changes the statistics so a padded batch does not match individual passes.",
 )
 @pytest.mark.parametrize("device", DEVICES)
-@settings(deadline=datetime.timedelta(seconds=30))
+@settings(deadline=dt.timedelta(seconds=30))
 @given(lengths=st.lists(st.integers(min_value=8_000, max_value=32_000), min_size=2, max_size=4))
 def test_hubert_batched_matches_individual(hubert_model: HuBERT, device: str, lengths: list[int]) -> None:
     assert_batched_matches_individual(hubert_model, lengths, device)
