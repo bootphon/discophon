@@ -28,6 +28,7 @@
     ]);
     const langSelect = el("select");
     const tbody = el("tbody");
+    const collapsed = new Set();
     const header = metrics.map((m) => el("th", { textContent: m.label + (m.lower_is_better ? " ↓" : " ↑") }));
     root.replaceChildren(
       el("div", { className: "dlb-controls" }, [
@@ -90,23 +91,51 @@
             return m.lower_is_better ? Math.min(...values) : Math.max(...values);
           });
           tbody.append(group("dlb-subgroup", category.label));
-          for (const { model, layer, scores } of entries) {
-            const name = el("td", {}, [
-              el("a", { href: model.url, target: "_blank", rel: "noopener", title: model.description, textContent: model.label }),
-              " (L" + layer + ") ",
-              el("a", { href: model.artifacts, target: "_blank", rel: "noopener", className: "dlb-files", textContent: "files" }),
-            ]);
-            const cells = scores.map((s, i) => {
-              if (!s) return el("td", { textContent: "N/A" });
-              const td = el("td", { textContent: s.value.toFixed(2) });
-              if (s.std !== undefined) td.append(" ", el("span", { className: "dlb-std", textContent: "±" + s.std.toFixed(2) }));
-              if (s.value === best[i]) td.classList.add("dlb-top");
-              return td;
-            });
-            tbody.append(el("tr", {}, [name, ...cells]));
+          // The models of a family are listed together under a header row, where the first of them would be.
+          const families = new Set();
+          for (const entry of entries) {
+            const family = entry.model.family;
+            if (!family) {
+              tbody.append(row(entry, best));
+              continue;
+            }
+            if (families.has(family)) continue;
+            families.add(family);
+            tbody.append(familyRow(family));
+            if (collapsed.has(family)) continue;
+            for (const member of entries.filter((e) => e.model.family === family)) {
+              tbody.append(row(member, best, "dlb-member"));
+            }
           }
         }
       }
+    }
+
+    function row({ model, layer, scores }, best, className) {
+      const name = el("td", {}, [
+        el("a", { href: model.url, target: "_blank", rel: "noopener", title: model.description, textContent: model.label }),
+        " (L" + layer + ") ",
+        el("a", { href: model.artifacts, target: "_blank", rel: "noopener", className: "dlb-files", textContent: "files" }),
+      ]);
+      const cells = scores.map((s, i) => {
+        if (!s) return el("td", { textContent: "N/A" });
+        const td = el("td", { textContent: s.value.toFixed(2) });
+        if (s.std !== undefined) td.append(" ", el("span", { className: "dlb-std", textContent: "±" + s.std.toFixed(2) }));
+        if (s.value === best[i]) td.classList.add("dlb-top");
+        return td;
+      });
+      return el("tr", { className: className || "" }, [name, ...cells]);
+    }
+
+    function familyRow(family) {
+      const open = !collapsed.has(family);
+      const toggle = el("button", { type: "button", className: "dlb-toggle", textContent: (open ? "▾ " : "▸ ") + family });
+      toggle.setAttribute("aria-expanded", open);
+      toggle.addEventListener("click", () => {
+        if (!collapsed.delete(family)) collapsed.add(family);
+        render();
+      });
+      return el("tr", { className: "dlb-family" }, [el("th", { colSpan: 1 + metrics.length }, [toggle])]);
     }
 
     function group(className, label) {

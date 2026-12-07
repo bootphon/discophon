@@ -5,7 +5,17 @@ import polars as pl
 import pytest
 
 from discophon.languages import all_languages
-from discophon.leaderboard import TRACKS, build, cli, export, read_leaderboard_scores, read_models, validate
+from discophon.leaderboard import (
+    SCORES_SCHEMA,
+    TRACKS,
+    build,
+    cli,
+    export,
+    payload,
+    read_leaderboard_scores,
+    read_models,
+    validate,
+)
 
 ROOT = Path(__file__).parent.parent / "leaderboard"
 MODEL = """
@@ -133,6 +143,14 @@ def test_export_then_build(tmp_path: Path) -> None:
         ('[my-model]\nlabel = "x"\ncategory = "submission"\nurl = "https://x"\nauthors = "x"', "unknown fields"),
         ('[my-model]\nlabel = "x"\ncategory = "submission"\nurl = "https://x"\npartial = "yes"', "expected bool"),
         ('[my-model]\nlabel = "x"\ncategory = "submission"\nurl = "javascript:alert(1)"', "url"),
+        ('[my-model]\nlabel = "x"\ncategory = "submission"\nurl = "https://x"\nfamily = " "', "must not be empty"),
+        (
+            (
+                '[a]\nlabel = "x"\ncategory = "baseline"\nurl = "https://x"\nfamily = "f"\n'
+                '[b]\nlabel = "x"\ncategory = "submission"\nurl = "https://x"\nfamily = "f"'
+            ),
+            "same category",
+        ),
     ],
 )
 def test_invalid_registry(tmp_path: Path, entry: str, match: str) -> None:
@@ -187,3 +205,11 @@ def test_invalid_scores(tmp_path: Path) -> None:
             validate(df.with_columns(score=pl.when(pl.col("metric") == metric).then(score).otherwise("score")), models)
     validate(df.with_columns(score=pl.when(pl.col("metric") == "per").then(150.0).otherwise("score")), models)
     validate(df.with_columns(score=pl.when(pl.col("metric") == "r_val").then(-50.0).otherwise("score")), models)
+
+
+def test_families(tmp_path: Path) -> None:
+    entry = '[{}]\nlabel = "x"\ncategory = "submission"\nurl = "https://x"\n'
+    (tmp_path / "models.toml").write_text(entry.format("a") + 'family = "f"\n' + entry.format("b") + entry.format("c"))
+    models = read_models(tmp_path)
+    scores = pl.DataFrame(schema=SCORES_SCHEMA | {"model": pl.String, "track": pl.String})
+    assert [m["family"] for m in payload(scores, models)["models"]] == ["f", "", ""]

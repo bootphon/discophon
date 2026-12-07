@@ -31,7 +31,7 @@
   white-space: nowrap;
   border-bottom: 1px solid rgba(127, 127, 127, 0.2);
 }
-.dlb-table tbody tr:not(.dlb-group):not(.dlb-subgroup):hover {
+.dlb-table tbody tr:not(.dlb-group):not(.dlb-subgroup):not(.dlb-family):hover {
   background: color-mix(in srgb, var(--md-primary-fg-color) 6%, transparent);
 }
 .dlb-table thead th {
@@ -88,4 +88,24 @@
 .dlb-table td a.dlb-files {
   font-size: 0.8em;
   opacity: 0.7;
+}
+.dlb-table tbody tr.dlb-family th {
+  text-align: left;
+  font-weight: bold;
+  padding-left: 2rem;
+}
+.dlb-toggle {
+  font: inherit;
+  font-size: 0.85em;
+  color: inherit;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+}
+.dlb-toggle:hover {
+  color: var(--md-primary-fg-color);
+}
+.dlb-table tbody tr.dlb-member td:first-child {
+  padding-left: 3.2rem;
 }

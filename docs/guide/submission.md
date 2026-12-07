@@ -101,6 +101,8 @@ url = "https://huggingface.co/org/my-model"  # checkpoint or paper
 description = "One or two sentences on the architecture and training data."
 ```
 
+Several related models can be listed together in the same `family` (e.g. `family = "My Paper"`).
+
 From the root of your clone, check that the leaderboard is valid and renders as expected:
 
 ```console
@@ -111,3 +113,9 @@ From the root of your clone, check that the leaderboard is valid and renders as 
 Then open a pull request on GitHub with `leaderboard/models.toml` and `leaderboard/scores/*/my-model.jsonl`,
 and link it to the pull request on the artifacts dataset. We merge them together.
 The tests check the scores: one layer per track and condition, every language and metric, no duplicates.
+
+## Models in the artifacts dataset only
+
+The artifacts dataset can hold models that are not on the leaderboard, such as ablations: upload them as in
+step 2, each under its own key, and skip steps 3 and 4. Their scores and units are available to anyone, but they
+are not shown on the leaderboard.

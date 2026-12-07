@@ -7,6 +7,7 @@
 #   url          link to the checkpoint or paper (required)
 #   description  one or two sentences, shown on hover (optional)
 #   partial      allow incomplete scores; averages are only shown when complete (optional)
+#   family       name of a group of related models (e.g. variants of one submission)
 [hubert-mmsulab-it2]
 label = "HuBERT MMS-ulab"
 category = "baseline"
@@ -29,46 +30,54 @@ url = "https://huggingface.co/coml/spidr-vp20"
 
 [spidr-adapt-ssl-vp19]
 label = "SpidR-Adapt - SSL"
+family = "SpidR-Adapt"
 category = "submission"
 url = "https://github.com/facebookresearch/spidr-adapt"
 
 [spidr-adapt-reptile-ssl-vp19]
 label = "SpidR-Adapt - SSL + Reptile"
+family = "SpidR-Adapt"
 category = "submission"
 url = "https://github.com/facebookresearch/spidr-adapt"
 
 [spidr-adapt-foblo-ssl-vp19]
 label = "SpidR-Adapt - SSL + FOBLO"
+family = "SpidR-Adapt"
 category = "submission"
 url = "https://github.com/facebookresearch/spidr-adapt"
 description = "Uses labels for the outer loss in the meta-learning steps"
 
 [spidr-adapt-sl-vp19]
 label = "SpidR-Adapt - SSL/SL"
+family = "SpidR-Adapt"
 category = "submission"
 url = "https://github.com/facebookresearch/spidr-adapt"
 description = "Uses labels during pretraining"
 
 [spidr-adapt-reptile-sl-vp19]
 label = "SpidR-Adapt - SSL/SL + Reptile"
+family = "SpidR-Adapt"
 category = "submission"
 url = "https://github.com/facebookresearch/spidr-adapt"
 description = "Uses labels during pretraining"
 
 [spidr-adapt-foblo-sl-vp19]
 label = "SpidR-Adapt - SSL/SL + FOBLO"
+family = "SpidR-Adapt"
 category = "submission"
 url = "https://github.com/facebookresearch/spidr-adapt"
 description = "Uses labels during pretraining"
 
 [maubert-feat]
 label = "MauBERT FEAT"
+family = "MauBERT"
 category = "submission"
 url = "https://huggingface.co/coml/maubert-feat"
 description = "Uses labels during pretraining and comes from an English model"
 
 [maubert-phone]
 label = "MauBERT PHONE"
+family = "MauBERT"
 category = "submission"
 url = "https://huggingface.co/coml/maubert-phone"
 description = "Uses labels during pretraining and comes from an English model"

@@ -53,7 +53,7 @@ DURATIONS = {"0": "Zero-shot", "10h": "Finetuned on 10h"}
 CATEGORIES = {"submission": "Submissions", "baseline": "Baselines", "topline": "Toplines"}
 KEY_PATTERN = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 REQUIRED_FIELDS = {"label": str, "category": str, "url": str}
-OPTIONAL_FIELDS = {"description": str, "partial": bool}
+OPTIONAL_FIELDS = {"description": str, "partial": bool, "family": str}
 ARTIFACTS_URL = "https://huggingface.co/datasets/coml/discophon-artifacts/tree/main/{key}"
 SCORES_SCHEMA = {
     "duration": pl.String,
@@ -119,6 +119,13 @@ def read_models(root: Path) -> dict[str, dict]:
             raise ValueError(f"[{key}] category: must be one of {list(CATEGORIES)}.")
         if not entry["url"].startswith("https://"):
             raise ValueError(f"[{key}] url: must start with https://.")
+    families = {}
+    for key, entry in models.items():
+        if (family := entry.get("family")) is not None:
+            if not family.strip():
+                raise ValueError(f"[{key}] family: must not be empty.")
+            if families.setdefault(family, entry["category"]) != entry["category"]:
+                raise ValueError(f"[{key}] family: all the models of {family!r} must be in the same category.")
     return models
 
 
@@ -179,6 +186,7 @@ def payload(scores: pl.DataFrame, models: dict[str, dict]) -> dict:
                 "category": entry["category"],
                 "url": entry["url"],
                 "description": entry.get("description", ""),
+                "family": entry.get("family", ""),
                 "tracks": sorted(set(scores.filter(pl.col("model") == key)["track"])),
                 "artifacts": ARTIFACTS_URL.format(key=key),
             }
