@@ -36,6 +36,8 @@ Each archive has its SHA256 next to it, at the same address followed by `.sha256
 ```
 $DATA/supplementary
 ├── train-100h
+│   ├── LICENSES.md
+│   ├── attribution-fra.tsv
 │   ├── manifest-{code}-train-100h.csv
 │   └── speakers.jsonl
 └── word-alignment
@@ -86,6 +88,9 @@ at most 4.2 hours per added speaker.
 
 `speakers.jsonl` gives the gender of the speakers of these manifests, in the same format as
 `$DATA/manifest/speakers.jsonl`.
+
+The added files keep the license of their source: CC0 for Common Voice, CC BY 4.0 for MLS, and CC BY-SA and Licence
+Art Libre for the French readings. `LICENSES.md` gives the sources, licenses, and changes made.
 
 To finetune a model on these sets, give the path to the manifest wherever a training manifest is expected, for example
 to [finetune the baselines](../guide/baselines.md).
