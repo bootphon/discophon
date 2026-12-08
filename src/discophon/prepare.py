@@ -22,7 +22,7 @@ from datacollective import DatasetDetails, download_dataset, list_datasets
 from tqdm import tqdm
 
 from discophon.data import SAMPLE_RATE, manifest_filename
-from discophon.languages import ISO6393_TO_CV, Language, commonvoice_languages, get_language
+from discophon.languages import ISO6393_TO_CV, Language, all_languages, commonvoice_languages, get_language
 
 __all__ = [
     "MissingClipsError",
@@ -36,6 +36,7 @@ BENCHMARK_URL = "https://cognitive-ml.fr/downloads/phoneme-discovery/discophon_d
 BENCHMARK_SHA256 = "9115ed8096e951e82d07809224320c191a00470e10a5cf3f8d3366203b96fb5b"
 BENCHMARK_SIZE = 5374751768
 SUPPLEMENTARY_URL = "https://cognitive-ml.fr/downloads/phoneme-discovery/discophon_supplementary.tar.gz"
+SUPPLEMENTARY_AUDIO_URL = "https://cognitive-ml.fr/downloads/phoneme-discovery/discophon_supplementary_audio_{iso}.tar"
 MDC_API_URL = "https://mozilladatacollective.com/api"
 COMMONVOICE_RELEASE = re.compile(r"^Common Voice Scripted Speech (\d+)\.(\d+) - ")
 
@@ -55,8 +56,8 @@ class MissingClipsError(ValueError):
 
 
 def extract_archive(archive: Path, root: str, destination: Path) -> None:
-    """Extract the `.tar.gz` `archive`, whose files are all under `root/`, into `destination` (without `root/`)."""
-    with tarfile.open(archive, "r:gz") as tar:
+    """Extract the `.tar` or `.tar.gz` `archive`, all under `root/`, into `destination` (without `root/`)."""
+    with tarfile.open(archive, "r:*") as tar:
         for member in tqdm(tar, desc="Extracting", unit=" files"):
             found, _, parts = member.name.partition("/")
             if found != root:
@@ -76,6 +77,10 @@ def download_benchmark(path_dataset: str | Path) -> None:
     """
     path_dataset = Path(path_dataset)
     path_dataset.mkdir(exist_ok=True, parents=True)
+    done = path_dataset / ".discophon_data.sha256"  # Written once this archive is extracted
+    if done.is_file() and done.read_text().strip() == BENCHMARK_SHA256:
+        print(f"Benchmark assets already in {path_dataset}, skipped (remove {done.name} to download them again)")
+        return
     archive = path_dataset / "discophon_data.tar.gz"
     offset = archive.stat().st_size if archive.is_file() else 0  # Resume an interrupted download
     if offset < BENCHMARK_SIZE:
@@ -103,27 +108,16 @@ def download_benchmark(path_dataset: str | Path) -> None:
         archive.unlink()
         raise ValueError(f"Checksum mismatch for {archive}: expected {BENCHMARK_SHA256}, got {checksum}.")
     extract_archive(archive, "discophon_data", path_dataset)
+    done.write_text(f"{BENCHMARK_SHA256}\n")
     archive.unlink()
 
 
-def download_supplementary(path_dataset: str | Path) -> None:
-    """Download and extract the supplementary data of DiscoPhon to `path_dataset/supplementary`.
-
-    The supplementary data (larger training sets, word alignments, ...) is optional and is not part of the benchmark.
-    Unlike the benchmark assets, it is not pinned: it may be updated, and downloading again replaces the previous one.
-    The archive is checked against the SHA256 published next to it.
-
-    Arguments:
-        path_dataset: Path to the DiscoPhon dataset.
-
-    """
-    path_dataset = Path(path_dataset)
-    path_dataset.mkdir(exist_ok=True, parents=True)
-    archive = path_dataset / "discophon_supplementary.tar.gz"
-    response = requests.get(f"{SUPPLEMENTARY_URL}.sha256", timeout=60)
+def download_published(url: str, archive: Path) -> None:
+    """Download `url` to `archive`, and check it against the SHA256 published next to it (`url.sha256`)."""
+    response = requests.get(f"{url}.sha256", timeout=60)
     response.raise_for_status()
     expected = response.text.split()[0]
-    with requests.get(SUPPLEMENTARY_URL, stream=True, timeout=60) as response:
+    with requests.get(url, stream=True, timeout=60) as response:
         response.raise_for_status()
         total = int(response.headers.get("Content-Length", 0)) or None
         with (
@@ -138,10 +132,58 @@ def download_supplementary(path_dataset: str | Path) -> None:
     if checksum != expected:
         archive.unlink()
         raise ValueError(f"Checksum mismatch for {archive}: expected {expected}, got {checksum}.")
+
+
+def missing_supplementary_audio(path_dataset: Path, language: Language) -> set[str]:
+    """Return the files of the supplementary manifests of `language` that are not in the benchmark nor on disk."""
+    dest = path_dataset / "audio" / language.iso_639_3 / "all"
+    if wanted := supplementary_clips(path_dataset, language):
+        wanted -= needed_clips(path_dataset, language)
+    return {fileid for fileid in wanted if not (dest / f"{fileid}.wav").is_file()}
+
+
+def download_supplementary(path_dataset: str | Path) -> None:
+    """Download and extract the supplementary data of DiscoPhon to `path_dataset/supplementary`, and its audio.
+
+    The supplementary data (larger training sets, word alignments, ...) is optional and is not part of the benchmark.
+    Unlike the benchmark assets, it is not pinned: it may be updated, and downloading again replaces the previous one.
+    The archives are checked against the SHA256 published next to them.
+
+    The audio of the supplementary manifests is added to `path_dataset/audio/{iso}/all`, for the languages whose
+    audio is distributed with DiscoPhon (one archive per language). It is downloaded only if some of its files are
+    missing. The audio of the Common Voice languages is prepared by `prepare_commonvoice`.
+
+    Arguments:
+        path_dataset: Path to the DiscoPhon dataset, with the benchmark assets already downloaded.
+
+    """
+    path_dataset = Path(path_dataset)
+    path_dataset.mkdir(exist_ok=True, parents=True)
+    archive = path_dataset / "discophon_supplementary.tar.gz"
+    download_published(SUPPLEMENTARY_URL, archive)
     destination = path_dataset / "supplementary"
     shutil.rmtree(destination, ignore_errors=True)  # Replace the previous version
     extract_archive(archive, "supplementary", destination)
     archive.unlink()
+    commonvoice = commonvoice_languages()
+    for language in (language for language in all_languages() if language not in commonvoice):
+        if not missing_supplementary_audio(path_dataset, language):
+            continue
+        archive = path_dataset / f"discophon_supplementary_audio_{language.iso_639_3}.tar"
+        download_published(SUPPLEMENTARY_AUDIO_URL.format(iso=language.iso_639_3), archive)
+        extract_archive(archive, "discophon_data", path_dataset)
+        archive.unlink()
+        if missing := missing_supplementary_audio(path_dataset, language):
+            raise ValueError(
+                f"{len(missing)} files of the supplementary manifests of {language.name} are not in its "
+                f"audio archive, e.g. {sorted(missing)[:3]}."
+            )
+
+
+def read_fileids(manifests: list[Path]) -> set[str]:
+    """Return the identifiers of the files listed in `manifests` (their other columns can have different types)."""
+    read = [pl.read_csv(path, columns=["fileid"], schema_overrides={"fileid": pl.String}) for path in manifests]
+    return set(pl.concat(read)["fileid"].to_list()) if read else set()
 
 
 def needed_clips(path_dataset: Path, language: Language) -> set[str]:
@@ -149,13 +191,13 @@ def needed_clips(path_dataset: Path, language: Language) -> set[str]:
     manifests = list((path_dataset / "manifest").glob(manifest_filename(language, "*")))
     if not manifests:
         raise FileNotFoundError(f"No manifest for {language.name} in {path_dataset / 'manifest'}. Download first.")
-    return set(pl.concat([pl.read_csv(path) for path in manifests])["fileid"].to_list())
+    return read_fileids(manifests)
 
 
 def supplementary_clips(path_dataset: Path, language: Language) -> set[str]:
     """Return the identifiers of the files of `language` listed in the supplementary manifests, if downloaded."""
     manifests = list((path_dataset / "supplementary").glob(f"*/{manifest_filename(language, '*')}"))
-    return set(pl.concat([pl.read_csv(path) for path in manifests])["fileid"].to_list()) if manifests else set()
+    return read_fileids(manifests)
 
 
 def warn_missing_supplementary(missing: set[str], language: Language, release: str) -> None:
@@ -336,13 +378,12 @@ def cli(argv: list[str] | None = None) -> None:
         help="download the benchmark assets",
     )
     parser_download.add_argument("data", type=Path, help="path to data directory")
-    parser_supplementary = subparsers.add_parser(
-        "supplementary",
-        description="Download the optional supplementary data (larger training sets, word alignments, ...), "
-        "not part of the benchmark. Replaces the previously downloaded version.",
-        help="download the supplementary data",
+    parser_download.add_argument(
+        "--supplementary",
+        action="store_true",
+        help="also download the optional supplementary data (larger training sets, word alignments, ...), not part "
+        "of the benchmark, with the audio not from Common Voice. Replaces the previously downloaded version",
     )
-    parser_supplementary.add_argument("data", type=Path, help="path to data directory")
     parser_cv = subparsers.add_parser(
         "commonvoice",
         description="Download the latest Common Voice releases and convert the clips needed by DiscoPhon to WAV. "
@@ -367,8 +408,8 @@ def cli(argv: list[str] | None = None) -> None:
     match args.command:
         case "download":
             download_benchmark(args.data)
-        case "supplementary":
-            download_supplementary(args.data)
+            if args.supplementary:
+                download_supplementary(args.data)
         case "commonvoice":
             languages = args.languages or codes
             pending = [code for code in languages if args.check_only or remaining_clips(args.data, get_language(code))]

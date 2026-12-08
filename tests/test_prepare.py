@@ -454,6 +454,14 @@ def test_download_benchmark_keeps_archive_when_extraction_fails(
     assert (tmp_path / "data" / "manifest" / "speakers.jsonl").read_text() == "{}"
 
 
+@pytest.mark.usefixtures("served_benchmark")
+def test_download_benchmark_skips_extracted_archive(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    prepare.download_benchmark(tmp_path / "data")
+    prepare.download_benchmark(tmp_path / "data")
+    assert len(RangeHandler.requested_ranges) == 1
+    assert "already" in capsys.readouterr().out
+
+
 @pytest.fixture
 def served_supplementary(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     """Serve a tiny `discophon_supplementary.tar.gz` and its SHA256 over HTTP, and point to them.
@@ -481,7 +489,7 @@ def served_supplementary(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Ite
 
 def test_download_supplementary_replaces_previous_version(dataset: Path, served_supplementary: Path) -> None:
     (dataset / "supplementary" / "old").mkdir(parents=True)
-    prepare.cli(["supplementary", str(dataset)])
+    prepare.download_supplementary(dataset)
     assert not (dataset / "supplementary" / "old").exists()
     assert prepare.supplementary_clips(dataset, SWAHILI) == {"d"}
     assert not (dataset / "discophon_supplementary.tar.gz").exists()
@@ -494,6 +502,59 @@ def test_download_supplementary_rejects_corrupted_archive(dataset: Path, served_
     with pytest.raises(ValueError, match="Checksum mismatch"):
         prepare.download_supplementary(dataset)
     assert not (dataset / "supplementary").exists()
+
+
+def write_archive(archive: Path, files: dict[str, bytes]) -> None:
+    """Write a `.tar` or `.tar.gz` with `files` (name -> content), and its SHA256 next to it."""
+    with tarfile.open(archive, "w:gz") if archive.suffix == ".gz" else tarfile.open(archive, "w") as tar:
+        for name, content in files.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            tar.addfile(info, io.BytesIO(content))
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    archive.with_name(f"{archive.name}.sha256").write_text(f"{digest}  {archive.name}\n")
+
+
+@pytest.fixture
+def served_french(dataset: Path, served_supplementary: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Serve supplementary data with a French manifest (its audio is not from Common Voice), and its audio archive.
+
+    The speakers are numbers in some manifests and strings in others, as in the English ones.
+    """
+    french = get_language("fra")
+    for split in ["dev", "test", "train-10h", "train-10min", "train-1h"]:
+        speaker = 1234 if split in {"dev", "test"} else "s0019"
+        manifest = dataset / "manifest" / manifest_filename(french, split)
+        pl.DataFrame({"fileid": ["x"], "speaker": [speaker], "num_samples": [1]}).write_csv(manifest)
+    manifest = f"supplementary/train-100h/{manifest_filename(french, 'train-100h')}"
+    write_archive(served_supplementary, {manifest: b"fileid,speaker,num_samples\nx,s0019,1\ny,10243,1\n"})
+    audio = served_supplementary.with_name("discophon_supplementary_audio_fra.tar")
+    write_archive(audio, {"discophon_data/audio/fra/all/y.wav": b"wav"})
+    base = prepare.SUPPLEMENTARY_URL.rsplit("/", 1)[0]
+    monkeypatch.setattr(prepare, "SUPPLEMENTARY_AUDIO_URL", f"{base}/discophon_supplementary_audio_{{iso}}.tar")
+    return audio
+
+
+def test_download_supplementary_downloads_audio_once(dataset: Path, served_french: Path) -> None:
+    prepare.download_supplementary(dataset)
+    assert (dataset / "audio" / "fra" / "all" / "y.wav").is_file()
+    assert not (dataset / "discophon_supplementary_audio_fra.tar").exists()
+    served_french.unlink()  # Not downloaded again: its files are there
+    prepare.download_supplementary(dataset)
+    validate_dataset_structure(dataset)
+
+
+def test_download_supplementary_rejects_incomplete_audio(dataset: Path, served_french: Path) -> None:
+    write_archive(served_french, {"discophon_data/audio/fra/all/z.wav": b"wav"})
+    with pytest.raises(ValueError, match="1 files of the supplementary manifests of French"):
+        prepare.download_supplementary(dataset)
+
+
+@pytest.mark.usefixtures("served_benchmark", "served_supplementary")
+def test_cli_download_supplementary(tmp_path: Path) -> None:
+    prepare.cli(["download", str(tmp_path / "data"), "--supplementary"])
+    assert (tmp_path / "data" / "manifest" / "speakers.jsonl").read_text() == "{}"
+    assert prepare.supplementary_clips(tmp_path / "data", SWAHILI) == {"d"}
 
 
 @pytest.mark.usefixtures("mdc")

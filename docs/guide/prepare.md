@@ -29,15 +29,30 @@ If you prefer, you can manually download the data from: https://cognitive-ml.fr/
 ## Download supplementary data (optional)
 
 The [supplementary data](../benchmark/supplementary.md) is not part of the benchmark. It includes 100h training sets
-and word alignments for all the languages. Run this before preparing Common Voice, so that the clips it needs are
-converted too:
+and word alignments for all the languages. To download it, add `--supplementary` to the download command, before
+preparing Common Voice, so that the clips it needs are converted too:
 
 ```bash
-python -m discophon.prepare supplementary $DATA
+python -m discophon.prepare download $DATA --supplementary
 ```
 
-If you already prepared Common Voice, run `python -m discophon.prepare commonvoice $DATA` again afterwards: it
-converts only the new clips.
+This also downloads the audio of the 100h training sets of English, French, and German. The benchmark assets are not
+downloaded again if they are already there. If you already prepared Common Voice, run
+`python -m discophon.prepare commonvoice $DATA` again afterwards: it converts only the new clips.
+
+If you prefer, you can manually download the supplementary data:
+
+- Manifests, speakers, and word alignments:
+  [discophon_supplementary.tar.gz](https://cognitive-ml.fr/downloads/phoneme-discovery/discophon_supplementary.tar.gz).
+  Extract it in `$DATA`: `tar xzf discophon_supplementary.tar.gz -C $DATA`.
+- Audio of the 100h training sets of
+  [English](https://cognitive-ml.fr/downloads/phoneme-discovery/discophon_supplementary_audio_eng.tar),
+  [French](https://cognitive-ml.fr/downloads/phoneme-discovery/discophon_supplementary_audio_fra.tar), and
+  [German](https://cognitive-ml.fr/downloads/phoneme-discovery/discophon_supplementary_audio_deu.tar)
+  (about 10 GB each). Extract them in `$DATA`:
+  `tar xf discophon_supplementary_audio_eng.tar --strip-components=1 -C $DATA`.
+
+Each archive has its SHA256 next to it, at the same address followed by `.sha256`.
 
 ## Download and process Common Voice data
 
