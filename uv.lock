@@ -834,6 +834,9 @@ replication = [
     { name = "pyannote-core" },
     { name = "torchcodec" },
 ]
+textgrids = [
+    { name = "huggingface-hub" },
+]
 
 [package.metadata]
 requires-dist = [{ name = "discophon", editable = "." }]
@@ -846,6 +849,7 @@ replication = [
     { name = "pyannote-core", specifier = ">=6.0.1" },
     { name = "torchcodec", specifier = ">=0.10.0" },
 ]
+textgrids = [{ name = "huggingface-hub", specifier = ">=1.12.0" }]
 
 [[package]]
 name = "einops"

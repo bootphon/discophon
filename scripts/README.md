@@ -7,6 +7,7 @@ picks up the `discophon-scripts` project, with the dependency group given by `--
 |------------------------------|----------------------------------------------------------------------|
 | `interactive_plots.py`       | Interactive figures of the documentation (`docs/assets/`)            |
 | `print_tables.py`            | LaTeX tables of the paper                                            |
+| `artifact_textgrids.py`      | TextGrids of a model of the artifacts dataset, to inspect its units  |
 | `vad_dataset.py`             | Voice activity detection on MMS-ulab (SLURM array)                   |
 | `post_process_dataset.py`    | Clean the VAD segments                                               |
 | `segment_dataset.py`         | Cut MMS-ulab into segments (SLURM array)                             |
@@ -23,6 +24,22 @@ uv run python print_tables.py /path/to/discophon-artifacts
 ```
 
 The dataset statistics include the `train-100h` split if `/path/to/discophon_data/supplementary/train-100h` exists.
+
+## TextGrids of a model
+
+Export TextGrids with the gold phones, the units of a model of the
+[artifacts dataset](https://huggingface.co/datasets/coml/discophon-artifacts), and the phones predicted by the
+many-to-one mapping, for the dev and test sets of every language. The gold words are added if the supplementary word
+alignments were downloaded. The second argument is the finetuning duration: `0` (zero-shot), `10min`, `1h`, or `10h`.
+With finetuning, each language uses the model finetuned on that language.
+
+```bash
+uv run --group textgrids python artifact_textgrids.py /path/to/discophon_data spidr-vp20 1h ./textgrids
+```
+
+The units of the leaderboard layer are downloaded to the Hugging Face cache, and the TextGrids are written to
+`./textgrids/{language}/{split}/{file}.TextGrid`. Pass `--layer` to choose another layer. Open them with the audio in
+Praat, or in the TextGrid browser of the documentation (`docs/textgrid.html`).
 
 ## Pretraining datasets
 

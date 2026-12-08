@@ -293,6 +293,27 @@ def _runs(seqs: Phones | Units, *, step_in_ms: int) -> dict[str, dict[str, list]
     return intervals
 
 
+def _df_intervals(
+    df: pl.DataFrame,
+    *,
+    file_col: str,
+    begin_col: str,
+    end_col: str,
+    label_col: str,
+) -> dict[str, dict[str, list]]:
+    """Intervals (columns `text`, `start`, and `end`) per file of a DataFrame, sorted, rounded to the microsecond."""
+    intervals = df.select(
+        fileid=pl.col(file_col).cast(pl.String),
+        text=pl.col(label_col).cast(pl.String),
+        start=pl.col(begin_col).cast(pl.Float64).round(6),
+        end=pl.col(end_col).cast(pl.Float64).round(6),
+    )
+    if intervals.null_count().sum_horizontal().item():
+        raise ValueError("Cannot write TextGrid intervals with null file ids, labels, or times.")
+    files = intervals.sort("fileid", "start").partition_by("fileid", as_dict=True, include_key=False)
+    return {fileid: group.to_dict(as_series=False) for (fileid,), group in files.items()}
+
+
 def write_textgrids(seqs: Phones | Units, /, outdir: str | Path, *, tier_name: str, step_in_ms: int) -> None:
     """Write the given sequences of tokens as TextGrid files in `outdir`, one per file and in the tier `tier_name`.
 
@@ -318,18 +339,8 @@ def df_to_textgrids(
     filled with empty intervals. If a TextGrid file already exists, the tier is added to it, or replaces the tier
     with the same name.
     """
-    intervals = df.select(
-        fileid=pl.col(file_col).cast(pl.String),
-        text=pl.col(label_col).cast(pl.String),
-        start=pl.col(begin_col).cast(pl.Float64).round(6),
-        end=pl.col(end_col).cast(pl.Float64).round(6),
-    )
-    if intervals.null_count().sum_horizontal().item():
-        raise ValueError("Cannot write TextGrid intervals with null file ids, labels, or times.")
-    files = intervals.sort("fileid", "start").partition_by("fileid", as_dict=True, include_key=False)
-    _add_interval_tiers(
-        Path(outdir), {tier_name: {fileid: group.to_dict(as_series=False) for (fileid,), group in files.items()}}
-    )
+    tier = _df_intervals(df, file_col=file_col, begin_col=begin_col, end_col=end_col, label_col=label_col)
+    _add_interval_tiers(Path(outdir), {tier_name: tier})
 
 
 def rttm_to_textgrids(source: str | Path, outdir: str | Path, *, tier_name: str) -> None:
@@ -350,7 +361,8 @@ def cli(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
         prog="discophon.textgrid",
         description="Export the gold phones, the units, and the phones predicted by the many-to-one mapping to "
-        "TextGrids, in {outdir}/{language}/{split}/{file}.TextGrid",
+        "TextGrids, in {outdir}/{language}/{split}/{file}.TextGrid. The gold words are added too if the "
+        "supplementary word alignments are in the dataset.",
     )
     parser.add_argument("dataset", type=Path, help="Path to the benchmark dataset")
     parser.add_argument("predictions", type=Path, help="Path to the directory with the discrete units")
@@ -364,14 +376,18 @@ def cli(argv: list[str] | None = None) -> None:
         phones = read_gold_annotations(args.dataset / "alignment" / alignment_filename(language, split))
         cooccurrence = cooccurrence_matrix(units, phones, n_units=DEFAULT_N_UNITS, n_phonemes=language.n_phonemes)
         predictions = phone_assignments(units, cooccurrence, kind="many-to-one")
-        _add_interval_tiers(
-            args.outdir / language.iso_639_3 / split,
-            {
-                "phones": _runs(phones, step_in_ms=STEP_PHONES),
-                "units": _runs(units, step_in_ms=STEP_UNITS),
-                "predictions": _runs(predictions, step_in_ms=STEP_UNITS),
-            },
-        )
+        tiers = {
+            "phones": _runs(phones, step_in_ms=STEP_PHONES),
+            "units": _runs(units, step_in_ms=STEP_UNITS),
+            "predictions": _runs(predictions, step_in_ms=STEP_UNITS),
+        }
+        words_path = args.dataset / "supplementary" / "word-alignment" / f"words-{language.iso_639_3}-{split}.txt"
+        if words_path.is_file():
+            words = pl.read_csv(words_path, separator=" ", quote_char=None, infer_schema=False)
+            tiers["words"] = _df_intervals(
+                words, file_col="#file", begin_col="onset", end_col="offset", label_col="#word"
+            )
+        _add_interval_tiers(args.outdir / language.iso_639_3 / split, tiers)
 
 
 if __name__ == "__main__":

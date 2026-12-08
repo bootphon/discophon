@@ -604,3 +604,27 @@ def test_cli_exports_phones_units_and_predictions(tmp_path: Path) -> None:
     assert tiers["phones"].select("text", "start", "end").rows() == [("a", 0.0, 0.04), ("b", 0.04, 0.08)]
     assert tiers["units"].select("text", "start", "end").rows() == [("7", 0.0, 0.04), ("3", 0.04, 0.08)]
     assert tiers["predictions"].select("text", "start", "end").rows() == [("a", 0.0, 0.04), ("b", 0.04, 0.08)]
+
+
+def test_cli_adds_words_when_supplementary_word_alignments_exist(tmp_path: Path) -> None:
+    language = get_language("deu")
+    (tmp_path / "data" / "alignment").mkdir(parents=True)
+    (tmp_path / "data" / "alignment" / alignment_filename(language, "dev")).write_text(
+        "#file onset offset #phone\nf 0 0.04 a\nf 0.04 0.08 b\n", encoding="utf-8"
+    )
+    (tmp_path / "data" / "supplementary" / "word-alignment").mkdir(parents=True)
+    (tmp_path / "data" / "supplementary" / "word-alignment" / "words-deu-dev.txt").write_text(
+        '#file onset offset #word\nf 0.020000 0.060000 "ab\n', encoding="utf-8"
+    )
+    (tmp_path / "units").mkdir()
+    (tmp_path / "units" / units_filename(language, "dev")).write_text(
+        json.dumps({"file": "f", "units": [7, 7, 3, 3]}) + "\n", encoding="utf-8"
+    )
+    cli([str(tmp_path / "data"), str(tmp_path / "units"), str(tmp_path / "out")])
+    tiers = read_textgrid(tmp_path / "out" / "deu" / "dev", empty_label="")
+    assert list(tiers) == ["phones", "units", "predictions", "words"]
+    assert tiers["words"].select("text", "start", "end").rows() == [
+        ("", 0.0, 0.02),
+        ('"ab', 0.02, 0.06),
+        ("", 0.06, 0.08),
+    ]
