@@ -41,10 +41,9 @@ abx = [
 ]
 baselines = [
   "joblib>=1.5.3",
-  "minimal-hubert>=0.0.8",
-  "orjson>=3.11.5",
+  "minimal-hubert>=0.0.9",
   "scikit-learn>=1.8.0",
-  "spidr[train]>=0.2.0",
+  "spidr[train]>=0.3.0",
   "torch>=2.13.0",
   "torchcodec>=0.16.0",
   "wandb>=0.19.10",
@@ -104,25 +103,17 @@ select = [
   "complexity",
   "performance",
   "style",
-  "security",
   "formatting",
   "pedantic",
   "banned-module-level-imports",
 ]
 ignore = [
-  "docstring-missing-exception",
-  "docstring-missing-returns",
   "f-string-in-exception",
-  "incorrect-blank-line-before-class",
-  "missing-copyright-notice",
+  "incorrect-blank-line-before-class-docstring",
   "missing-trailing-comma",
-  "multi-line-summary-second-line",
-  "raise-vanilla-args",
-  "raw-string-in-exception",
-  "undocumented-magic-method",
-  "undocumented-public-function",
-  "undocumented-public-init",
-  "undocumented-public-module",
+  "multiline-docstring-summary-on-first-line",
+  "raise-exception-with-message",
+  "string-literal-in-exception",
 ]
 
 [tool.ruff.lint.per-file-ignores]

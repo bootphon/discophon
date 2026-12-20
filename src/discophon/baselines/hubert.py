@@ -1,6 +1,8 @@
 """HuBERT finetuning."""
 
+import json
 import logging
+import math
 from collections.abc import Iterable
 from contextlib import ExitStack
 from dataclasses import replace
@@ -9,7 +11,6 @@ from tempfile import NamedTemporaryFile, TemporaryDirectory
 from typing import Literal
 
 import joblib
-import orjson
 import polars as pl
 import torch
 import wandb
@@ -66,7 +67,7 @@ def fit_kmeans_from_checkpoint(
     return kmeans
 
 
-def finetune_hubert(  # ruff: ignore[too-many-locals, too-many-statements]
+def finetune_hubert(
     name: str,
     project: str,
     workdir: str | Path,
@@ -204,7 +205,7 @@ def finetune_hubert(  # ruff: ignore[too-many-locals, too-many-statements]
 @torch.no_grad()
 def validate_hubert(
     model: HuBERTPretrain, loader: DataLoader, device: torch.device, dtype: torch.dtype
-) -> dict[str, float]:
+) -> dict[str, float | None]:
     model.eval()
     total_loss = torch.zeros(1, device=device)
     total_feature_loss = torch.zeros(1, device=device)
@@ -220,7 +221,8 @@ def validate_hubert(
         total_feature_loss += outputs["feature_loss"]
     total_loss /= len(loader)
     total_feature_loss /= len(loader)
-    return {"loss": total_loss.item(), "feature_loss": total_feature_loss.item()}
+    losses = {"loss": total_loss.item(), "feature_loss": total_feature_loss.item()}
+    return {k: v if math.isfinite(v) else None for k, v in losses.items()}
 
 
 def validate_all_hubert_checkpoints(
@@ -288,8 +290,8 @@ def validate_all_hubert_checkpoints(
             loader.generator.manual_seed(seed)  # ty: ignore[missing-union-attribute]
             losses = validate_hubert(model, loader, device, dtype)
             results.append({"step": steps[path], "group": group} | losses)
-            with Path(output).open("ab") as f:
-                f.write(orjson.dumps({"step": steps[path], "group": group} | losses, option=orjson.OPT_APPEND_NEWLINE))
+            with Path(output).open("a", encoding="utf-8") as f:
+                f.write(json.dumps({"step": steps[path], "group": group} | losses, separators=(",", ":")) + "\n")
 
     best_step = (
         pl.DataFrame(results).sort("step").filter(pl.col("loss") == pl.col("loss").min()).tail(1).to_dicts()[0]["step"]
@@ -354,8 +356,8 @@ def extract_hubert_discrete_units(
             entry = {"file": fileid, "units": units}
             jsonl = outputs[layer]
             jsonl.parent.mkdir(exist_ok=True, parents=True)
-            with jsonl.open("ab") as f:
-                f.write(orjson.dumps(entry, option=orjson.OPT_APPEND_NEWLINE))
+            with jsonl.open("a", encoding="utf-8") as f:
+                f.write(json.dumps(entry, separators=(",", ":")) + "\n")
             completed[layer].add(fileid)
 
 

@@ -190,7 +190,7 @@ def test_prepare_commonvoice_rejects_corrupted_archive(
 class QuietHandler(SimpleHTTPRequestHandler):
     """Static file server that does not log requests."""
 
-    def log_message(self, format: str, *args: object) -> None:  # ruff: ignore[builtin-argument-shadowing]
+    def log_message(self, format: str, *args: object) -> None:  # ruff: ignore[builtin-parameter-shadowing]
         """Do not log requests."""
 
 

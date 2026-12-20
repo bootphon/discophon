@@ -90,7 +90,7 @@ class Language:
         return load_phonemes()[self.iso_639_3]
 
 
-def get_language(n: str | Language, /) -> Language:  # ruff: ignore[too-many-branches, too-many-return-statements]
+def get_language(n: str | Language, /) -> Language:
     """Resolve a language identifier to its [`Language`][discophon.languages.Language] record.
 
     The input is matched case-insensitively against any of the following identifiers:
